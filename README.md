@@ -6,9 +6,11 @@
 
 **Cindergate Descent** — a complete roguelike deckbuilder in the browser. Descend seven
 floors of branching rooms (battle / elite / rest / strange door), draft 1 of 3 cards after
-every victory, heal or upgrade at rest sites, read each enemy's telegraphed intent, spend
-3 Energy a turn on attacks, block, burn and powers — and break the Gate Warden at the
-bottom. Original cards, foes and art; WebAudio synth sound; keyboard + mouse/touch.
+every victory, collect named relics from elites and strange doors (Ember Crown, Ashen
+Aegis, Coal Phoenix… shown in the HUD), heal or upgrade at rest sites, read each enemy's
+telegraphed intent, spend 3 Energy a turn on attacks, block, burn and powers — and break
+the Gate Warden in the FINAL BOSS fight at the bottom. Bright ember-lit UI that fits one
+screen: hero HP in the arena, reward summary strip after every victory. Original cards, foes and art; WebAudio synth sound; keyboard + mouse/touch.
 
 ## Run it
 

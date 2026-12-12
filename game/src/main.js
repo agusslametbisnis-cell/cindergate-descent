@@ -12,25 +12,51 @@ let seed = Number(params.get('seed') || 7);
 function rng() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
+/* Relics: named treasures from elites and strange doors, shown in the HUD. */
+const RELICS = [
+  { id: 'ember-crown', icon: '♛', name: 'Ember Crown', text: '+1 Energy on turn 1 of every fight' },
+  { id: 'ashen-aegis', icon: '⛨', name: 'Ashen Aegis', text: 'Start every fight with 8 Block' },
+  { id: 'coal-phoenix', icon: '♨', name: 'Coal Phoenix', text: 'Heal 6 HP after every victory' },
+  { id: 'bellows-heart', icon: '♥', name: 'Bellows Heart', text: '+1 Strength in every fight' },
+  { id: 'gilded-ember', icon: '◉', name: 'Gilded Ember', text: '+12 gold after every victory' },
+  { id: 'scouts-lantern', icon: '✦', name: "Scout's Lantern", text: 'Draw 6 cards on turn 1 instead of 5' },
+];
+const hasRelic = id => S.relics.some(r => r.id === id);
+function grantRelic() {
+  const left = RELICS.filter(r => !hasRelic(r.id));
+  if (!left.length) return null;
+  const relic = left[Math.floor(rng() * left.length)];
+  S.relics.push(relic);
+  return relic;
+}
+
 const S = {
-  screen: 'title', hp: 72, maxHp: 72, gold: 40, deck: starterDeck(),
+  screen: 'title', hp: 80, maxHp: 80, gold: 50, deck: starterDeck(), relics: [],
   floors: null, current: null, available: [],
   combat: null, reward: null, log: [], kills: 0, turn: 0,
 };
 
 function newRun() {
   seed = Number(params.get('seed') || Math.floor(Math.random() * 1e9));
-  S.hp = S.maxHp = 72; S.gold = 40; S.deck = starterDeck(); S.kills = 0;
+  S.hp = S.maxHp = 80; S.gold = 50; S.deck = starterDeck(); S.kills = 0; S.relics = [];
   S.floors = generateMap(rng); S.current = null;
   S.available = S.floors[0].map(r => r.id);
   S.screen = 'map'; render();
 }
 function topbar() {
+  const relics = S.relics.length
+    ? S.relics.map(r => `<span class="relic" title="${r.name}: ${r.text}">${r.icon} ${r.name}</span>`).join('')
+    : '<span class="relic empty">No relics yet — beat an elite</span>';
   return `<div class="topbar"><div class="logo">♨ CINDERGATE DESCENT</div>
-    <span class="stat">♥ HP <b>${S.hp}/${S.maxHp}</b></span>
+    <span class="stat hpstat">♥ HP <b>${S.hp}/${S.maxHp}</b>
+      <span class="minibar"><span style="width:${Math.max(0, S.hp / S.maxHp * 100)}%"></span></span></span>
     <span class="stat">◉ Gold <b>${S.gold}</b></span>
     <span class="stat">▦ Deck <b>${S.deck.length} cards</b></span>
-    <span class="stat">☠ Foes felled <b>${S.kills}</b></span></div>`;
+    <span class="stat">☠ Foes felled <b>${S.kills}</b></span>
+    <span class="relics">${relics}</span></div>`;
+}
+function hookBanner() {
+  return `<div class="hook">⚔ Draft a card after EVERY fight &nbsp;·&nbsp; 👁 Read every enemy intent &nbsp;·&nbsp; ♚ Break the Gate Warden on floor 7</div>`;
 }
 function cardHtml(card, i, opts = {}) {
   const dis = opts.disabled ? ' disabled' : '';
@@ -43,11 +69,12 @@ function cardHtml(card, i, opts = {}) {
 
 /* ---------------- screens ---------------- */
 function renderTitle() {
-  app.innerHTML = `${topbar()}
+  app.innerHTML = `${topbar()}${hookBanner()}
     <div class="bigresult"><div class="glyph">♚</div>
     <h2>Cindergate Descent</h2>
+    <p class="sub big">7 FLOORS · 1 DECK YOU DRAFT CARD BY CARD · 1 GATE WARDEN</p>
     <p class="sub">Seven floors of branching rooms. Draft a deck card by card,<br>
-    read every enemy's intent, and break the Gate Warden below.</p>
+    read every enemy's intent, collect named relics, and break the Gate Warden below.</p>
     <button class="btn" id="startBtn">Begin the Descent</button>
     <p class="sub" style="margin-top:16px">Click a glowing room · click a card, then its target ·
     3 Energy each turn · keys 1–9 play cards, Space ends turn</p></div>`;
@@ -102,10 +129,13 @@ function startCombat(room) {
     if (f >= 4 && rng() < 0.4) foes.push(makeEnemy('ashHound', f));
   }
   S.combat = { foes, draw: shuffle(S.deck.map(c => ({ ...c }))), hand: [], discard: [],
-               energy: 3, block: 0, strength: 0, energyNext: 0, selected: -1, busy: false };
+               energy: 3 + (hasRelic('ember-crown') ? 1 : 0),
+               block: hasRelic('ashen-aegis') ? 8 : 0,
+               strength: hasRelic('bellows-heart') ? 1 : 0,
+               energyNext: 0, selected: -1, busy: false };
   S.turn = 1; S.log = [`${ROOM_NAMES[room.kind]} — read the intents, then strike.`];
   foes.forEach(e => rollIntent(e, rng));
-  drawCards(5); S.screen = 'combat'; render();
+  drawCards(hasRelic('scouts-lantern') ? 6 : 5); S.screen = 'combat'; render();
 }
 function drawCards(n) {
   const c = S.combat;
@@ -185,10 +215,14 @@ function checkCombatEnd() {
   if (c.foes.every(e => e.hp <= 0)) {
     S.kills += c.foes.length;
     if (S.current.kind === 'boss') { S.screen = 'win'; sfx.win(); return true; }
-    const goldWon = S.current.kind === 'elite' ? 45 : 18 + Math.floor(rng() * 14);
+    const goldWon = (S.current.kind === 'elite' ? 55 : 24 + Math.floor(rng() * 14))
+      + (hasRelic('gilded-ember') ? 12 : 0);
     S.gold += goldWon;
+    const healed = hasRelic('coal-phoenix') ? Math.min(6, S.maxHp - S.hp) : 0;
+    S.hp += healed;
+    const relic = S.current.kind === 'elite' ? grantRelic() : null;
     const pool = shuffle(CARD_POOL.slice());
-    S.reward = { gold: goldWon, cards: pool.slice(0, 3).map(x => ({ ...x })) };
+    S.reward = { gold: goldWon, healed, relic, cards: pool.slice(0, 3).map(x => ({ ...x })) };
     S.screen = 'reward'; sfx.win(); return true;
   }
   return false;
@@ -206,14 +240,16 @@ function renderCombat() {
     </div>`).join('');
   const hand = c.hand.map((card, i) =>
     cardHtml(card, i, { disabled: card.cost > c.energy || c.busy, selected: c.selected === i })).join('');
+  const isBoss = S.current && S.current.kind === 'boss';
   app.innerHTML = `${topbar()}
+    ${isBoss ? '<div class="bossbanner">♚ FINAL BOSS — THE GATE WARDEN ♚</div>' : hookBanner()}
     <div class="arena">
       <div class="hero">
         <div class="intent">Turn ${S.turn} · your move</div>
         <div class="portrait" style="--hue:32">♜</div>
         <div class="nameplate">The Ember Knight</div>
-        <div class="hpbar"><div class="hpfill" style="width:${S.hp / S.maxHp * 100}%"></div>
-        <div class="hptext">${S.hp} / ${S.maxHp} HP</div></div>
+        <div class="hpbar hero-hp"><div class="hpfill" style="width:${S.hp / S.maxHp * 100}%"></div>
+        <div class="hptext">♥ ${S.hp} / ${S.maxHp} HP</div></div>
         <div class="badges">${c.block ? `⛨ ${c.block} Block ` : ''}${c.strength ? `▲ +${c.strength} Strength` : ''}</div>
       </div>
       <div style="display:flex;gap:26px;align-items:flex-end">${foes}</div>
@@ -235,9 +271,17 @@ function renderCombat() {
 
 /* ---------------- reward / rest / event / end ---------------- */
 function renderReward() {
+  const r = S.reward;
   app.innerHTML = `${topbar()}
     <h2 class="screen-title">Victory — draft a card</h2>
-    <p class="sub">You claim ◉ ${S.reward.gold} gold. Add one card to your deck (${S.deck.length} cards), or skip.</p>
+    <div class="rewardstrip">
+      <span>◉ +${r.gold} gold → <b>${S.gold}</b></span>
+      <span>♥ HP <b>${S.hp}/${S.maxHp}</b>${r.healed ? ` (+${r.healed} Coal Phoenix)` : ''}</span>
+      <span>▦ Deck <b>${S.deck.length} cards</b></span>
+      <span>☠ Foes felled <b>${S.kills}</b></span>
+      ${r.relic ? `<span class="newrelic">✦ NEW RELIC: ${r.relic.icon} ${r.relic.name} — ${r.relic.text}</span>` : ''}
+    </div>
+    <p class="sub">Add one card to your deck, or skip to keep it lean.</p>
     <div class="choices">${S.reward.cards.map((card, i) => cardHtml(card, i)).join('')}</div>
     <div class="center"><button class="btn" id="skipBtn">Skip — keep the deck lean</button></div>`;
   app.querySelectorAll('.card').forEach(el => el.onclick = () => {
@@ -246,7 +290,7 @@ function renderReward() {
   document.getElementById('skipBtn').onclick = finishRoom;
 }
 function renderRest() {
-  const healAmt = Math.round(S.maxHp * 0.3);
+  const healAmt = Math.round(S.maxHp * 0.35);
   app.innerHTML = `${topbar()}
     <h2 class="screen-title">♨ Rest Site</h2>
     <p class="sub">Embers crackle. Rest to heal ${healAmt} HP, or forge one card into its stronger form.</p>
@@ -270,15 +314,15 @@ function renderRest() {
 function renderEvent() {
   app.innerHTML = `${topbar()}
     <h2 class="screen-title">? The Strange Door</h2>
-    <p class="sub">Behind it, a fountain of liquid fire. Drink deep — or take the coffer beside it.</p>
+    <p class="sub">Behind it, a fountain of liquid fire. Drink deep — or take the coffer beside it (a named relic sleeps inside).</p>
     <div class="choices">
-      <button class="btn" id="drinkBtn">Drink — heal 14, lose 6 max HP</button>
-      <button class="btn" id="cofferBtn">Coffer — gain ◉ 55 gold</button>
+      <button class="btn" id="drinkBtn">Drink — heal 18, lose 4 max HP</button>
+      <button class="btn" id="cofferBtn">Coffer — ◉ 40 gold + a relic</button>
     </div>`;
   document.getElementById('drinkBtn').onclick = () => {
-    S.maxHp -= 6; S.hp = Math.min(S.maxHp, S.hp + 14); sfx.heal(); finishRoom();
+    S.maxHp -= 4; S.hp = Math.min(S.maxHp, S.hp + 18); sfx.heal(); finishRoom();
   };
-  document.getElementById('cofferBtn').onclick = () => { S.gold += 55; sfx.play(); finishRoom(); };
+  document.getElementById('cofferBtn').onclick = () => { S.gold += 40; grantRelic(); sfx.play(); finishRoom(); };
 }
 function renderEnd(won) {
   app.innerHTML = `${topbar()}
@@ -309,12 +353,16 @@ if (shot) {
   newRun();
   if (shot === 'combat' || shot === 'boss' || shot === 'reward') {
     S.deck.push({ ...CARD_POOL[11] }, { ...CARD_POOL[8] }, { ...CARD_POOL[13] });
-    S.hp = 54; S.gold = 87; S.kills = 6;
-    const room = shot === 'boss' ? S.floors[6][0] : S.floors[3][1];
+    S.hp = 62; S.gold = 117; S.kills = 6;
+    S.relics = [RELICS[0], RELICS[1], RELICS[3]];
+    const room = shot === 'boss' ? S.floors[6][0]
+      : (S.floors[3].find(r => r.kind === 'battle' || r.kind === 'elite') || S.floors[3][0]);
+    if (shot !== 'boss') room.kind = 'elite';
     S.floors.flat().forEach(r => { if (r.floor < room.floor) r.done = true; });
+    S.current = room;
     startCombat(room);
     if (shot === 'reward') {
-      S.reward = { gold: 32, cards: [CARD_POOL[5], CARD_POOL[11], CARD_POOL[13]].map(c => ({ ...c })) };
+      S.reward = { gold: 67, healed: 6, relic: RELICS[2], cards: [CARD_POOL[5], CARD_POOL[11], CARD_POOL[13]].map(c => ({ ...c })) };
       S.screen = 'reward'; render();
     }
   }
